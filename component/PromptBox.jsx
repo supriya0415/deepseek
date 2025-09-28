@@ -19,86 +19,86 @@ const PromptBox = ({ setisLoading, isloading }) => {
       sendPrompt(e);
     }
   };
+  
   const sendPrompt = async (e) => {
+    e.preventDefault();
+
+    if (!user) return toast.error("Please login to continue");
+    if (isloading) return toast.error("Already sending a message");
+    if (!selectedChat) return toast.error("No chat selected.");
+
     const promptCopy = prompt;
+    setPrompt('');
+    setisLoading(true);
 
-    try {
-      e.preventDefault();
-      if (!user) return toast.error("Please login to continue");
-      if (isloading) return toast.error("Already sending a message");
-      if (!selectedChat) return toast.error("No chat selected.");
-
-      setisLoading(true);
-      setPrompt('');
-
-      const userMessage = {
+    const userMessage = {
         role: "user",
         content: promptCopy,
         timestamps: Date.now(),
-      };
+    };
 
-      setChats((prevChats) =>
-        prevChats.map((chat) =>
-          chat._id === selectedChat._id
-            ? { ...chat, messages: [...chat.messages, userMessage] }
-            : chat
-        )
-      );
-
-      setSelectedChat((prev) =>
-        prev ? { ...prev, messages: [...prev.messages, userMessage] } : prev
-      );
-
-      // Send the request to the backend
-      const { data } = await axios.post('/api/chat/ai', {
-        chatId: selectedChat._id,
-        prompt: promptCopy,
-      });
-
-      if (data.success) {
-        // Simulate typing effect
-        const message = data.data.content;
-        const messageTokens = message.split(" "); // Split the response into words
-
-        let assistantMessage = {
-          role: "assistant",
-          content: "",
-          timestamps: Date.now(),
+    // Optimistically update the chat state
+    setSelectedChat((prev) => {
+        if (!prev) return prev;
+        return {
+            ...prev,
+            messages: [...prev.messages, userMessage],
         };
+    });
 
-        // Add the first part of the response to the state
-        setSelectedChat((prev) =>
-          prev ? { ...prev, messages: [...prev.messages, assistantMessage] } : prev
-        );
+    try {
+        // Send request to the backend
+        const { data } = await axios.post('/api/chat/ai', {
+            chatId: selectedChat._id,
+            prompt: promptCopy,
+        });
 
-        // Loop through the tokens and show message one by one
-        for (let i = 0; i < messageTokens.length; i++) {
-          setTimeout(() => {
-            // Update the message progressively
-            assistantMessage.content = messageTokens.slice(0, i + 1).join(" ");
+        if (data.success) {
+            const message = data.data.content;
+            const messageTokens = message.split(" ");  // Split response into tokens
+
+            let assistantMessage = {
+                role: "assistant",
+                content: "",
+                timestamps: Date.now(),
+            };
+
+            // Add assistant's empty message
             setSelectedChat((prev) => {
-              if (!prev) return prev; // safety check
-              const updatedMessages = [
-                ...prev.messages.slice(0, -1), // Remove previous assistant message
-                { ...assistantMessage }, // Add updated assistant message
-              ];
-              return { ...prev, messages: updatedMessages };
+                if (!prev) return prev;
+                const updatedMessages = [
+                    ...prev.messages.slice(0, -1),  // Remove the previous assistant message
+                    { ...assistantMessage },         // Add the new assistant message
+                ];
+                return { ...prev, messages: updatedMessages };
             });
-          }, 100 * i); // Adjust the timing for each word (in ms)
+
+            // Update assistant's message progressively
+            for (let i = 0; i < messageTokens.length; i++) {
+                setTimeout(() => {
+                    assistantMessage.content = messageTokens.slice(0, i + 1).join(" ");
+                    setSelectedChat((prev) => {
+                        if (!prev) return prev;
+                        const updatedMessages = [
+                            ...prev.messages.slice(0, -1),
+                            { ...assistantMessage },
+                        ];
+                        return { ...prev, messages: updatedMessages };
+                    });
+                }, 100 * i);
+            }
+        } else {
+            toast.error(data.message || "Something went wrong.");
         }
-      } else {
-        toast.error(data.message);
-        setPrompt(promptCopy);
-      }
     } catch (error) {
-      toast.error(error.message);
-      setPrompt(promptCopy);
+        toast.error(error.message || "An error occurred while sending the prompt.");
     } finally {
-      setisLoading(false);
+        setisLoading(false);
     }
 };
 
 
+  
 
   return (
     <div>
